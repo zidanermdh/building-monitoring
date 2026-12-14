@@ -1227,13 +1227,13 @@
 
       const idKlien = "dashboard-" + Math.random().toString(16).slice(2, 10);
 
-   klien = mqtt.connect(URL_BROKER, {
-  clientId: idKlien,
-  keepalive: 15,
-  reconnectPeriod: 2000,
-  connectTimeout: 8000,
-  clean: true
-});
+      klien = mqtt.connect(URL_BROKER, {
+        clientId: idKlien,
+        keepalive: 15,
+        reconnectPeriod: 2000,
+        connectTimeout: 8000,
+        clean: true
+      });
 
       klien.on("connect", function () {
         brokerTersambung = true;
