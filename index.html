@@ -54,6 +54,7 @@
       box-shadow: 0 20px 60px rgba(60, 50, 140, 0.12);
     }
 
+    /* ---------- Topbar ---------- */
     .topbar {
       display: flex;
       align-items: center;
@@ -122,6 +123,7 @@
       100% { box-shadow: 0 0 0 0 rgba(18, 165, 114, 0); }
     }
 
+    /* ---------- Judul ---------- */
     .judul-baris {
       display: flex;
       align-items: flex-end;
@@ -135,6 +137,7 @@
     .update-info { color: var(--redup); font-size: 13px; font-weight: 500; }
     .update-info.usang { color: var(--kuning); }
 
+    /* ---------- Kartu statistik ---------- */
     .stat-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -204,6 +207,7 @@
     .mini-baris:first-of-type { margin-top: 10px; }
     .mini-baris .kecil { display: block; font-size: 11px; color: var(--redup); font-weight: 500; }
 
+    /* ---------- Tag status ---------- */
     .tag {
       display: inline-flex;
       align-items: center;
@@ -221,6 +225,7 @@
     .tag.warn { background: var(--kuning-muda); color: var(--kuning); }
     .tag.bad { background: var(--merah-muda); color: var(--merah); }
 
+    /* ---------- Panel gelap ---------- */
     .panel-gelap {
       background: var(--navy);
       border-radius: 30px;
@@ -378,6 +383,7 @@
     body.hanya-lihat .saklar,
     body.hanya-lihat .btn-putih { display: none; }
 
+    /* ---------- Grafik ---------- */
     .grafik-kartu {
       background: var(--kartu);
       border: 1px solid var(--garis);
@@ -394,6 +400,7 @@
 
     footer { text-align: center; color: var(--redup); font-size: 12px; margin-top: 20px; }
 
+    /* ---------- Responsif ---------- */
     @media (max-width: 1000px) {
       .stat-grid { grid-template-columns: repeat(2, 1fr); }
       .panel-gelap { grid-template-columns: 1fr; }
@@ -411,6 +418,7 @@
 <body>
   <div class="app">
 
+    <!-- ===================== TOPBAR ===================== -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
@@ -435,6 +443,7 @@
       </div>
     </header>
 
+    <!-- ===================== JUDUL ===================== -->
     <div class="judul-baris">
       <div>
         <h1>Monitoring</h1>
@@ -443,6 +452,7 @@
       <div class="update-info" id="teks-update">Belum ada data</div>
     </div>
 
+    <!-- ===================== KARTU STATISTIK ===================== -->
     <section class="stat-grid" id="bagian-ringkasan" aria-label="Ringkasan">
 
       <article class="kartu">
@@ -489,6 +499,7 @@
       </article>
     </section>
 
+    <!-- ===================== PANEL AREA ===================== -->
     <section class="panel-gelap" id="bagian-area" aria-label="Area dan kontrol beban">
 
       <div>
@@ -526,6 +537,7 @@
       </div>
     </section>
 
+    <!-- ===================== GRAFIK ===================== -->
     <section class="grafik-kartu" id="bagian-grafik" aria-label="Grafik daya">
       <div class="grafik-kepala">
         <h2>Tren daya 5 menit terakhir</h2>
@@ -542,43 +554,58 @@
 
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.4/dist/mqtt.min.js"></script>
   <script>
-    const URL_BROKER = "wss://broker.hivemq.com:8884/mqtt";
+    // =======================================================================
+    // KONFIGURASI
+    // TOPIK_DASAR harus sama persis dengan TOPIC_DASAR di firmware ESP32.
+    // =======================================================================
+    const URL_BROKER = "wss://broker.emqx.io:8084/mqtt";
     const TOPIK_DASAR = "tubes16/re-3fb8018554bcf312";
 
+    // Ubah ke false untuk website publik yang hanya boleh melihat data.
+    // Saklar dan tombol kontrol akan disembunyikan, dan perintah tidak dikirim.
     const BOLEH_KONTROL = true;
 
     const TOPIK_TELEMETRI = TOPIK_DASAR + "/telemetri";
     const TOPIK_STATUS = TOPIK_DASAR + "/status";
     const TOPIK_PERINTAH = TOPIK_DASAR + "/cmd/";
 
-    const JUMLAH_TITIK_GRAFIK = 150;
-    const BATAS_DATA_USANG_DETIK = 10;
+    const JUMLAH_TITIK_GRAFIK = 60;      // 60 titik x 5 detik = 5 menit
+    const BATAS_DATA_USANG_DETIK = 20;
     const TZ = "Asia/Jakarta";
 
+    // Urutan sama dengan relay 1..4 di firmware
     const NAMA_BEBAN = ["Lampu Ruang 1", "Kipas Koridor", "Kipas Ruang 2", "Lampu Ruang 2"];
 
     const WARNA_UNGU = "#5b4cf0";
     const WARNA_TEAL = "#12b5a6";
 
+    // Daftar area di panel gelap. relayBeban = nomor indeks relay di area itu.
     const DAFTAR_AREA = [
       { id: "ruang1",  nama: "Ruang 1", inisial: "R1", sensor: "INA219 0x40 + PIR 1" },
       { id: "ruang2",  nama: "Ruang 2", inisial: "R2", sensor: "INA219 0x41 + PIR 2" },
       { id: "koridor", nama: "Koridor", inisial: "K",  sensor: "DHT11" }
     ];
 
+    // =======================================================================
+    // STATE
+    // =======================================================================
     let brokerTersambung = false;
     let perangkatOnline = false;
-    let telemetri = null;
-    let dataDariRetained = false;
+    let telemetri = null;               // data terakhir dari ESP32
+    let dataDariRetained = false;       // true kalau data hanya salinan lama dari broker
     let waktuTelemetriTerakhir = null;
     let jumlahPesan = 0;
     let statusRelay = [false, false, false, false];
-    let riwayat = [];
+    let riwayat = [];                   // { daya1, daya2, total, suhu }
+    let totalSebelumnya = null;
     let areaTerpilih = "ruang1";
     let pesanKontrol = "";
     let waktuPesanKontrol = 0;
     let klien = null;
 
+    // =======================================================================
+    // HELPER
+    // =======================================================================
     function $(id) { return document.getElementById(id); }
 
     function angkaAtauNull(nilai) {
@@ -613,10 +640,17 @@
       $(id).className = "dot " + kelas;
     }
 
+    function dataTersedia() {
+      return telemetri !== null;
+    }
+
     function bolehKontrolSekarang() {
       return BOLEH_KONTROL && brokerTersambung && perangkatOnline;
     }
 
+    // =======================================================================
+    // MINI CHART (SVG) UNTUK KARTU STATISTIK
+    // =======================================================================
     function buatSparkline(daftarNilai, warna, idGradien) {
       const data = daftarNilai.filter(function (v) { return typeof v === "number"; });
       const lebar = 200;
@@ -650,6 +684,9 @@
              'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
     }
 
+    // =======================================================================
+    // RENDER: TOPBAR DAN KARTU STATISTIK
+    // =======================================================================
     function renderTopbar() {
       aturDot("dot-broker", brokerTersambung ? "ok" : "bad");
       $("teks-broker").textContent = brokerTersambung ? "Broker: tersambung" : "Broker: terputus";
@@ -685,6 +722,7 @@
       const energi1 = angkaAtauNull(t.energi1);
       const energi2 = angkaAtauNull(t.energi2);
 
+      // --- Kartu 1: daya total ---
       const totalDaya = (daya1 === null && daya2 === null) ? null : (daya1 || 0) + (daya2 || 0);
       $("total-daya").textContent = formatAngka(totalDaya, 2);
 
@@ -708,6 +746,7 @@
       }
       $("spark-daya").innerHTML = buatSparkline(riwayat.map(function (r) { return r.total; }), WARNA_UNGU, "grad-daya");
 
+      // --- Kartu 2: energi ---
       const totalEnergi = (energi1 === null && energi2 === null) ? null : (energi1 || 0) + (energi2 || 0);
       $("total-energi").textContent = formatAngka(totalEnergi, 4);
       $("energi-teks-1").textContent = formatAngka(energi1, 4) + " Wh";
@@ -717,10 +756,12 @@
       $("batang-1").style.width = (jumlah > 0 ? ((energi1 || 0) / jumlah) * 100 : 0) + "%";
       $("batang-2").style.width = (jumlah > 0 ? ((energi2 || 0) / jumlah) * 100 : 0) + "%";
 
+      // --- Kartu 3: suhu ---
       $("stat-suhu").textContent = formatAngka(t.suhu, 1);
       $("stat-lembap").textContent = "Kelembapan " + formatAngka(t.kelembapan, 1) + " %";
       $("spark-suhu").innerHTML = buatSparkline(riwayat.map(function (r) { return r.suhu; }), "#f08a24", "grad-suhu");
 
+      // --- Kartu 4: status ruangan ---
       isiTag($("mini-status-1"), t.status1, kelasStatus(t.status1));
       isiTag($("mini-status-2"), t.status2, kelasStatus(t.status2));
       $("mini-okupansi-1").textContent = t.okupansi1 ? "Okupansi: " + t.okupansi1 : "Okupansi: -";
@@ -728,6 +769,9 @@
       $("mini-uptime").textContent = formatUptime(t.uptime);
     }
 
+    // =======================================================================
+    // RENDER: DAFTAR AREA DAN PANEL DETAIL
+    // =======================================================================
     function ambilRingkasanArea(area) {
       const t = telemetri || {};
       if (area.id === "ruang1") {
@@ -791,6 +835,9 @@
       });
     }
 
+    // Satu tile = kotak kecil di panel detail. Ada dua jenis:
+    //   - tile angka  : { label, nilai, satuan, sub }
+    //   - tile beban  : { label, indeksRelay, sub }  (punya saklar)
     function buatDaftarTile(areaId) {
       const t = telemetri || {};
 
@@ -830,6 +877,7 @@
       const adalahRuangan = (area.id === "ruang1" || area.id === "ruang2");
       const bolehKontrol = bolehKontrolSekarang();
 
+      // --- bagian atas ---
       $("detail-nama").textContent = area.nama;
       $("detail-sensor").textContent = area.sensor;
 
@@ -842,6 +890,7 @@
         tagDetail.style.display = "none";
       }
 
+      // --- tile ---
       const wadahTile = $("tile-grid");
       wadahTile.innerHTML = "";
 
@@ -898,6 +947,7 @@
         wadahTile.appendChild(kotak);
       });
 
+      // --- bagian bawah ---
       if (adalahRuangan) {
         $("bawah-label-1").textContent = "Okupansi";
         $("bawah-nilai-1").textContent = (area.id === "ruang1" ? t.okupansi1 : t.okupansi2) || "-";
@@ -940,6 +990,9 @@
       }
     }
 
+    // =======================================================================
+    // RENDER: GRAFIK UTAMA (CANVAS)
+    // =======================================================================
     function gambarGrafik() {
       const kanvas = $("grafik");
       const rasio = window.devicePixelRatio || 1;
@@ -974,6 +1027,7 @@
       });
       nilaiMaks = Math.ceil(nilaiMaks * 1.15);
 
+      // garis bantu dan label sumbu Y
       ctx.strokeStyle = "#ebeaf4";
       ctx.fillStyle = "#7a7994";
       ctx.lineWidth = 1;
@@ -995,6 +1049,7 @@
       ctx.textAlign = "right";
       ctx.fillText("sekarang", margin.kiri + lebarPlot, tinggi - 16);
 
+      // posisi x: titik terbaru selalu di kanan
       const jarakX = lebarPlot / (JUMLAH_TITIK_GRAFIK - 1);
       const geser = (JUMLAH_TITIK_GRAFIK - riwayat.length) * jarakX;
 
@@ -1010,6 +1065,7 @@
         });
         if (titikGambar.length < 2) return;
 
+        // isi di bawah garis
         const dasar = margin.atas + tinggiPlot;
         const gradien = ctx.createLinearGradient(0, margin.atas, 0, dasar);
         gradien.addColorStop(0, warnaIsi);
@@ -1022,6 +1078,7 @@
         ctx.fillStyle = gradien;
         ctx.fill();
 
+        // garis
         ctx.beginPath();
         titikGambar.forEach(function (p, i) {
           if (i === 0) ctx.moveTo(p.x, p.y);
@@ -1037,6 +1094,9 @@
       gambarSeri("daya2", WARNA_TEAL, "rgba(18,181,166,0.20)");
     }
 
+    // =======================================================================
+    // RENDER SEMUA
+    // =======================================================================
     function renderSemua() {
       renderTopbar();
       renderTeksUpdate();
@@ -1046,6 +1106,9 @@
       gambarGrafik();
     }
 
+    // =======================================================================
+    // DATA MASUK DARI MQTT
+    // =======================================================================
     function terapkanTelemetri(data, dariRetained) {
       telemetri = data;
       dataDariRetained = dariRetained;
@@ -1054,6 +1117,8 @@
         statusRelay = data.relay.map(function (nilai) { return nilai === 1; });
       }
 
+      // Pesan retained = salinan lama dari broker, bukan data baru dari ESP32.
+      // Ditampilkan, tapi tidak dihitung dan tidak masuk grafik.
       if (!dariRetained) {
         const daya1 = angkaAtauNull(data.daya1);
         const daya2 = angkaAtauNull(data.daya2);
@@ -1090,11 +1155,15 @@
       }
     }
 
+    // =======================================================================
+    // KIRIM PERINTAH
+    // =======================================================================
     function kirimRelay(indeks, nyala) {
       if (!BOLEH_KONTROL) return;
       if (!klien || !klien.connected) return;
 
       const topik = TOPIK_PERINTAH + "relay" + (indeks + 1);
+      // retain = false: supaya perintah lama tidak dijalankan lagi saat ESP32 restart
       klien.publish(topik, nyala ? "1" : "0", { qos: 0, retain: false });
     }
 
@@ -1109,6 +1178,9 @@
       renderCatatan();
     }
 
+    // =======================================================================
+    // MULAI
+    // =======================================================================
     function aturNavigasi() {
       const tautan = document.querySelectorAll("#nav a");
       tautan.forEach(function (a) {
